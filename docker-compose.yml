@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # PostgreSQL database
+  db:
+    image: postgres:15-alpine
+    container_name: fcc_postgres
+    environment:
+      POSTGRES_DB: federal_contracts
+      POSTGRES_USER: fcc_user
+      POSTGRES_PASSWORD: fcc_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fcc_user -d federal_contracts"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Application API
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fcc_api
+    environment:
+      DATABASE_URL: postgresql://fcc_user:fcc_password@db:5432/federal_contracts
+      DATABASE_ECHO: "false"
+      APP_ENV: development
+      LOG_LEVEL: INFO
+      # API keys - set these in .env file
+      SAM_GOV_API_KEY: ${SAM_GOV_API_KEY:-}
+      GOVTRIBE_API_KEY: ${GOVTRIBE_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Email - set these in .env file
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM: ${EMAIL_FROM:-alerts@yourcompany.com}
+      EMAIL_TO: ${EMAIL_TO:-bd-team@yourcompany.com}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+    command: python -m uvicorn src.api:create_app --host 0.0.0.0 --port 8000 --reload --factory
+
+  # Background scheduler (optional)
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fcc_scheduler
+    environment:
+      DATABASE_URL: postgresql://fcc_user:fcc_password@db:5432/federal_contracts
+      SAM_GOV_API_KEY: ${SAM_GOV_API_KEY:-}
+      GOVTRIBE_API_KEY: ${GOVTRIBE_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    command: python -c "from src.workers import WorkerScheduler; s = WorkerScheduler(); s.start(); import time; time.sleep(86400*365)"
+    profiles:
+      - scheduler
+
+volumes:
+  postgres_data:

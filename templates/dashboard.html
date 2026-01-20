@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Federal Contracts Catalog - Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <style>
+        .score-high { color: #22543d; background: #c6f6d5; }
+        .score-medium { color: #744210; background: #fefcbf; }
+        .score-low { color: #742a2a; background: #fed7d7; }
+        .tag { display: inline-block; padding: 2px 8px; margin: 2px; border-radius: 4px; font-size: 12px; }
+        .tag-oem { background: #e2e8f0; color: #4a5568; }
+        .tag-agency { background: #bee3f8; color: #2c5282; }
+        .loading { opacity: 0.5; pointer-events: none; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <nav class="bg-blue-900 text-white shadow-lg">
+        <div class="container mx-auto px-4 py-4">
+            <div class="flex justify-between items-center">
+                <h1 class="text-2xl font-bold">Federal Contracts Catalog</h1>
+                <div class="flex items-center space-x-4">
+                    <span id="stats" class="text-sm text-blue-200"></span>
+                    <button onclick="refreshData()" class="bg-blue-700 hover:bg-blue-600 px-4 py-2 rounded">
+                        Refresh
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container mx-auto px-4 py-6">
+        <!-- Filters -->
+        <div class="bg-white rounded-lg shadow p-4 mb-6">
+            <h2 class="text-lg font-semibold mb-4">Filters</h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Expiry Window</label>
+                    <select id="filter-months" class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                        <option value="6">6 months</option>
+                        <option value="12">12 months</option>
+                        <option value="24" selected>24 months</option>
+                        <option value="36">36 months</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">NAICS Code</label>
+                    <input type="text" id="filter-naics" placeholder="e.g., 541512"
+                           class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Agency</label>
+                    <input type="text" id="filter-agency" placeholder="e.g., DHS, NOAA"
+                           class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">OEM/Technology</label>
+                    <input type="text" id="filter-oem" placeholder="e.g., CyberArk"
+                           class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Min Value ($)</label>
+                    <input type="number" id="filter-value" placeholder="100000"
+                           class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Min Score</label>
+                    <input type="number" id="filter-score" step="0.1" min="0" max="1" placeholder="0.5"
+                           class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Sort By</label>
+                    <select id="filter-sort" class="mt-1 block w-full rounded border-gray-300 shadow-sm">
+                        <option value="score">Priority Score</option>
+                        <option value="expiry">Expiry Date</option>
+                        <option value="value">Contract Value</option>
+                    </select>
+                </div>
+                <div class="flex items-end">
+                    <button onclick="applyFilters()"
+                            class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded">
+                        Apply Filters
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Ask AI -->
+        <div class="bg-white rounded-lg shadow p-4 mb-6">
+            <h2 class="text-lg font-semibold mb-4">Ask AI</h2>
+            <div class="flex gap-4">
+                <input type="text" id="ai-question"
+                       placeholder="e.g., Show me NOAA cyber/ICAM recompetes in FY27 with CyberArk..."
+                       class="flex-1 rounded border-gray-300 shadow-sm">
+                <button onclick="askQuestion()"
+                        class="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded">
+                    Ask
+                </button>
+            </div>
+            <div id="ai-answer" class="mt-4 hidden">
+                <div class="bg-gray-50 rounded p-4">
+                    <h3 class="font-medium text-gray-700 mb-2">Answer:</h3>
+                    <div id="ai-answer-text" class="text-gray-600 whitespace-pre-wrap"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Table -->
+        <div class="bg-white rounded-lg shadow overflow-hidden">
+            <div class="px-4 py-3 border-b border-gray-200 flex justify-between items-center">
+                <h2 class="text-lg font-semibold">Priority Targets</h2>
+                <span id="result-count" class="text-sm text-gray-500"></span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Score</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">PIID</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Title</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Agency</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Incumbent</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Value</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">NAICS</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">OEM Tags</th>
+                            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="awards-table" class="bg-white divide-y divide-gray-200">
+                        <!-- Populated by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+            <!-- Pagination -->
+            <div class="px-4 py-3 border-t border-gray-200 flex justify-between items-center">
+                <button id="prev-page" onclick="prevPage()"
+                        class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                    Previous
+                </button>
+                <span id="page-info" class="text-sm text-gray-600"></span>
+                <button id="next-page" onclick="nextPage()"
+                        class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                    Next
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Award Detail Modal -->
+    <div id="modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-screen overflow-y-auto">
+            <div class="p-6">
+                <div class="flex justify-between items-start mb-4">
+                    <h2 id="modal-title" class="text-xl font-bold"></h2>
+                    <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div id="modal-content">
+                    <!-- Populated by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = '/api/v1';
+        let currentPage = 1;
+        let totalPages = 1;
+
+        // Load initial data
+        document.addEventListener('DOMContentLoaded', () => {
+            loadStats();
+            loadAwards();
+        });
+
+        async function loadStats() {
+            try {
+                const res = await fetch(`${API_BASE}/stats`);
+                const data = await res.json();
+                document.getElementById('stats').textContent =
+                    `${data.expiring_awards_24mo.toLocaleString()} expiring contracts | ${data.total_vendors.toLocaleString()} vendors`;
+            } catch (e) {
+                console.error('Error loading stats:', e);
+            }
+        }
+
+        async function loadAwards() {
+            const table = document.getElementById('awards-table');
+            table.innerHTML = '<tr><td colspan="10" class="px-4 py-8 text-center text-gray-500">Loading...</td></tr>';
+
+            const params = new URLSearchParams({
+                page: currentPage,
+                page_size: 50,
+                months: document.getElementById('filter-months').value,
+                sort_by: document.getElementById('filter-sort').value,
+            });
+
+            const naics = document.getElementById('filter-naics').value;
+            const agency = document.getElementById('filter-agency').value;
+            const oem = document.getElementById('filter-oem').value;
+            const minValue = document.getElementById('filter-value').value;
+            const minScore = document.getElementById('filter-score').value;
+
+            if (naics) params.append('naics', naics);
+            if (agency) params.append('agency', agency);
+            if (oem) params.append('oem', oem);
+            if (minValue) params.append('min_value', minValue);
+            if (minScore) params.append('min_score', minScore);
+
+            try {
+                const res = await fetch(`${API_BASE}/awards/expiring?${params}`);
+                const data = await res.json();
+
+                totalPages = data.pages;
+                document.getElementById('result-count').textContent = `${data.total.toLocaleString()} results`;
+                document.getElementById('page-info').textContent = `Page ${data.page} of ${data.pages}`;
+                document.getElementById('prev-page').disabled = data.page <= 1;
+                document.getElementById('next-page').disabled = data.page >= data.pages;
+
+                if (data.items.length === 0) {
+                    table.innerHTML = '<tr><td colspan="10" class="px-4 py-8 text-center text-gray-500">No matching contracts found</td></tr>';
+                    return;
+                }
+
+                table.innerHTML = data.items.map(award => `
+                    <tr class="hover:bg-gray-50">
+                        <td class="px-4 py-3">
+                            <span class="px-2 py-1 rounded text-sm font-medium ${getScoreClass(award.capture_priority_score)}">
+                                ${(award.capture_priority_score || 0).toFixed(2)}
+                            </span>
+                        </td>
+                        <td class="px-4 py-3 text-sm font-mono">${award.piid}</td>
+                        <td class="px-4 py-3 text-sm max-w-xs truncate" title="${award.title || ''}">${award.title || 'N/A'}</td>
+                        <td class="px-4 py-3 text-sm">${award.agency_name || 'Unknown'}</td>
+                        <td class="px-4 py-3 text-sm max-w-xs truncate">${award.vendor_name || 'Unknown'}</td>
+                        <td class="px-4 py-3 text-sm text-right">$${(award.total_value || 0).toLocaleString()}</td>
+                        <td class="px-4 py-3 text-sm">
+                            ${award.pop_current_end_date || 'N/A'}
+                            <span class="text-gray-400">(${award.days_to_expiry || '?'}d)</span>
+                        </td>
+                        <td class="px-4 py-3 text-sm">${award.naics_code || '-'}</td>
+                        <td class="px-4 py-3 text-sm">
+                            ${(award.oem_tags || []).slice(0, 2).map(t => `<span class="tag tag-oem">${t}</span>`).join('')}
+                        </td>
+                        <td class="px-4 py-3 text-sm">
+                            <button onclick="viewDetails(${award.id})"
+                                    class="text-blue-600 hover:text-blue-800 mr-2">View</button>
+                            <button onclick="generateBrief(${award.id})"
+                                    class="text-green-600 hover:text-green-800">Brief</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error('Error loading awards:', e);
+                table.innerHTML = '<tr><td colspan="10" class="px-4 py-8 text-center text-red-500">Error loading data</td></tr>';
+            }
+        }
+
+        function getScoreClass(score) {
+            if (score >= 0.7) return 'score-high';
+            if (score >= 0.4) return 'score-medium';
+            return 'score-low';
+        }
+
+        function applyFilters() {
+            currentPage = 1;
+            loadAwards();
+        }
+
+        function prevPage() {
+            if (currentPage > 1) {
+                currentPage--;
+                loadAwards();
+            }
+        }
+
+        function nextPage() {
+            if (currentPage < totalPages) {
+                currentPage++;
+                loadAwards();
+            }
+        }
+
+        function refreshData() {
+            loadStats();
+            loadAwards();
+        }
+
+        async function viewDetails(awardId) {
+            try {
+                const res = await fetch(`${API_BASE}/awards/${awardId}`);
+                const award = await res.json();
+
+                document.getElementById('modal-title').textContent = `${award.piid} - ${award.title || 'N/A'}`;
+                document.getElementById('modal-content').innerHTML = `
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <h3 class="font-medium text-gray-700">Agency</h3>
+                            <p>${award.agency_name || 'Unknown'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Incumbent</h3>
+                            <p>${award.vendor_name || 'Unknown'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Contract Value</h3>
+                            <p>$${(award.total_ceiling || award.total_obligation || 0).toLocaleString()}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Ceiling Utilization</h3>
+                            <p>${award.ceiling_utilization_pct ? award.ceiling_utilization_pct.toFixed(1) + '%' : 'N/A'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Period of Performance</h3>
+                            <p>${award.pop_start_date || 'N/A'} to ${award.pop_current_end_date || 'N/A'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Days to Expiry</h3>
+                            <p>${award.days_to_expiry || 'N/A'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">NAICS / PSC</h3>
+                            <p>${award.naics_code || 'N/A'} / ${award.psc_code || 'N/A'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Set-Aside</h3>
+                            <p>${award.set_aside_type || 'None'}</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Competition</h3>
+                            <p>${award.extent_competed || 'N/A'} (${award.number_of_offers || '?'} offers)</p>
+                        </div>
+                        <div>
+                            <h3 class="font-medium text-gray-700">Incumbent Duration</h3>
+                            <p>${award.incumbent_duration_months ? award.incumbent_duration_months + ' months' : 'Unknown'}</p>
+                        </div>
+                    </div>
+                    ${award.oem_tags && award.oem_tags.length > 0 ? `
+                        <div class="mb-4">
+                            <h3 class="font-medium text-gray-700 mb-2">Technology Tags</h3>
+                            <div>${award.oem_tags.map(t => `<span class="tag tag-oem">${t}</span>`).join('')}</div>
+                        </div>
+                    ` : ''}
+                    ${award.contacts && award.contacts.length > 0 ? `
+                        <div class="mb-4">
+                            <h3 class="font-medium text-gray-700 mb-2">Contacts</h3>
+                            <ul class="text-sm">
+                                ${award.contacts.map(c => `<li>${c.name} (${c.role || 'POC'}) - ${c.email || 'No email'}</li>`).join('')}
+                            </ul>
+                        </div>
+                    ` : ''}
+                    ${award.description ? `
+                        <div class="mb-4">
+                            <h3 class="font-medium text-gray-700 mb-2">Description</h3>
+                            <p class="text-sm text-gray-600">${award.description.substring(0, 500)}${award.description.length > 500 ? '...' : ''}</p>
+                        </div>
+                    ` : ''}
+                    ${award.analyst_notes ? `
+                        <div class="mb-4 bg-blue-50 p-4 rounded">
+                            <h3 class="font-medium text-gray-700 mb-2">Analyst Notes</h3>
+                            <p class="text-sm text-gray-600">${award.analyst_notes}</p>
+                        </div>
+                    ` : ''}
+                `;
+
+                document.getElementById('modal').classList.remove('hidden');
+                document.getElementById('modal').classList.add('flex');
+            } catch (e) {
+                console.error('Error loading award details:', e);
+                alert('Error loading award details');
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('modal').classList.add('hidden');
+            document.getElementById('modal').classList.remove('flex');
+        }
+
+        async function generateBrief(awardId) {
+            try {
+                const btn = event.target;
+                btn.textContent = 'Generating...';
+                btn.disabled = true;
+
+                const res = await fetch(`${API_BASE}/awards/${awardId}/capture-brief`);
+                const data = await res.json();
+
+                document.getElementById('modal-title').textContent = `Capture Brief - ${data.piid}`;
+                document.getElementById('modal-content').innerHTML = `
+                    <div class="prose max-w-none">
+                        <pre class="whitespace-pre-wrap text-sm bg-gray-50 p-4 rounded">${data.brief}</pre>
+                    </div>
+                `;
+                document.getElementById('modal').classList.remove('hidden');
+                document.getElementById('modal').classList.add('flex');
+            } catch (e) {
+                console.error('Error generating brief:', e);
+                alert('Error generating capture brief. Make sure ANTHROPIC_API_KEY is configured.');
+            } finally {
+                const btn = event.target;
+                btn.textContent = 'Brief';
+                btn.disabled = false;
+            }
+        }
+
+        async function askQuestion() {
+            const question = document.getElementById('ai-question').value.trim();
+            if (!question) return;
+
+            const answerDiv = document.getElementById('ai-answer');
+            const answerText = document.getElementById('ai-answer-text');
+
+            answerDiv.classList.remove('hidden');
+            answerText.textContent = 'Thinking...';
+
+            try {
+                const res = await fetch(`${API_BASE}/ask?question=${encodeURIComponent(question)}`, {
+                    method: 'POST'
+                });
+                const data = await res.json();
+                answerText.textContent = data.answer;
+            } catch (e) {
+                console.error('Error asking question:', e);
+                answerText.textContent = 'Error processing question. Make sure ANTHROPIC_API_KEY is configured.';
+            }
+        }
+
+        // Close modal on escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+
+        // Close modal on background click
+        document.getElementById('modal').addEventListener('click', (e) => {
+            if (e.target === document.getElementById('modal')) closeModal();
+        });
+    </script>
+</body>
+</html>
