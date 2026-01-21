@@ -1,0 +1,195 @@
+{
+  "$schema": "https://schemas.microsoft.com/powerapps/2020-04/dataverse/table.json",
+  "name": "fcc_vendor",
+  "displayName": "Vendor",
+  "pluralName": "fcc_vendors",
+  "description": "Federal contractors tracked for competitive analysis",
+  "primaryColumn": "fcc_name",
+  "ownershipType": "Organization",
+  "columns": [
+    {
+      "name": "fcc_uei",
+      "displayName": "UEI",
+      "type": "Text",
+      "maxLength": 20,
+      "required": false,
+      "description": "Unique Entity Identifier"
+    },
+    {
+      "name": "fcc_duns",
+      "displayName": "DUNS",
+      "type": "Text",
+      "maxLength": 15,
+      "required": false,
+      "description": "DUNS number (legacy)"
+    },
+    {
+      "name": "fcc_cage",
+      "displayName": "CAGE Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": false
+    },
+    {
+      "name": "fcc_name",
+      "displayName": "Legal Name",
+      "type": "Text",
+      "maxLength": 500,
+      "required": true
+    },
+    {
+      "name": "fcc_dba",
+      "displayName": "DBA Name",
+      "type": "Text",
+      "maxLength": 255,
+      "required": false
+    },
+    {
+      "name": "fcc_address",
+      "displayName": "Address",
+      "type": "Text",
+      "maxLength": 500,
+      "required": false
+    },
+    {
+      "name": "fcc_city",
+      "displayName": "City",
+      "type": "Text",
+      "maxLength": 100,
+      "required": false
+    },
+    {
+      "name": "fcc_state",
+      "displayName": "State",
+      "type": "Text",
+      "maxLength": 2,
+      "required": false
+    },
+    {
+      "name": "fcc_zip",
+      "displayName": "ZIP Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": false
+    },
+    {
+      "name": "fcc_country",
+      "displayName": "Country",
+      "type": "Text",
+      "maxLength": 3,
+      "default": "USA"
+    },
+    {
+      "name": "fcc_website",
+      "displayName": "Website",
+      "type": "Text",
+      "maxLength": 500,
+      "required": false
+    },
+    {
+      "name": "fcc_is_small_business",
+      "displayName": "Small Business",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_is_8a",
+      "displayName": "8(a)",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_is_hubzone",
+      "displayName": "HUBZone",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_is_sdvosb",
+      "displayName": "SDVOSB",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_is_wosb",
+      "displayName": "WOSB",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_is_edwosb",
+      "displayName": "EDWOSB",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_socioeconomic",
+      "displayName": "Socioeconomic Summary",
+      "type": "Text",
+      "maxLength": 500,
+      "required": false,
+      "description": "Comma-separated SB designations"
+    },
+    {
+      "name": "fcc_sam_status",
+      "displayName": "SAM Status",
+      "type": "Choice",
+      "choices": [
+        {"value": 1, "label": "Active"},
+        {"value": 2, "label": "Inactive"},
+        {"value": 3, "label": "Unknown"}
+      ],
+      "default": 3
+    },
+    {
+      "name": "fcc_sam_expiry",
+      "displayName": "SAM Registration Expiry",
+      "type": "Date",
+      "required": false
+    },
+    {
+      "name": "fcc_total_awards",
+      "displayName": "Total Awards Count",
+      "type": "WholeNumber",
+      "required": false
+    },
+    {
+      "name": "fcc_total_value",
+      "displayName": "Total Awards Value",
+      "type": "Currency",
+      "required": false
+    },
+    {
+      "name": "fcc_oem_partnerships",
+      "displayName": "OEM Partnerships",
+      "type": "Text",
+      "maxLength": 1000,
+      "required": false,
+      "description": "Known technology partnerships"
+    },
+    {
+      "name": "fcc_notes",
+      "displayName": "Notes",
+      "type": "Memo",
+      "maxLength": 5000,
+      "required": false
+    },
+    {
+      "name": "fcc_last_synced",
+      "displayName": "Last Synced",
+      "type": "DateTime",
+      "required": false
+    }
+  ],
+  "indexes": [
+    {
+      "name": "idx_uei",
+      "columns": ["fcc_uei"],
+      "isUnique": true
+    },
+    {
+      "name": "idx_name",
+      "columns": ["fcc_name"]
+    }
+  ]
+}

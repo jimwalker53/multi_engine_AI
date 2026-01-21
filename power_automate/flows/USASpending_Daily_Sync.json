@@ -1,0 +1,357 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "name": "FCC - USASpending Daily Sync",
+    "description": "Syncs expiring federal contracts from USASpending.gov to Dataverse",
+    "category": "Federal Contracts Catalog"
+  },
+  "parameters": {
+    "TARGET_NAICS": {
+      "type": "String",
+      "defaultValue": "541512,541513,541519,541611,541690,518210"
+    },
+    "MIN_CONTRACT_VALUE": {
+      "type": "Int",
+      "defaultValue": 100000
+    },
+    "EXPIRY_MONTHS_AHEAD": {
+      "type": "Int",
+      "defaultValue": 24
+    }
+  },
+  "triggers": {
+    "Recurrence": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Day",
+        "interval": 1,
+        "schedule": {
+          "hours": ["2"],
+          "minutes": [0]
+        },
+        "timeZone": "Eastern Standard Time"
+      }
+    }
+  },
+  "actions": {
+    "Initialize_Statistics": {
+      "type": "InitializeVariable",
+      "inputs": {
+        "variables": [
+          {
+            "name": "SyncStats",
+            "type": "Object",
+            "value": {
+              "processed": 0,
+              "created": 0,
+              "updated": 0,
+              "errors": 0
+            }
+          }
+        ]
+      },
+      "runAfter": {}
+    },
+    "Calculate_Date_Range": {
+      "type": "Compose",
+      "inputs": {
+        "startDate": "@utcNow()",
+        "endDate": "@addToTime(utcNow(), @{parameters('EXPIRY_MONTHS_AHEAD')}, 'Month')"
+      },
+      "runAfter": {
+        "Initialize_Statistics": ["Succeeded"]
+      }
+    },
+    "Split_NAICS_Codes": {
+      "type": "Compose",
+      "inputs": "@split(parameters('TARGET_NAICS'), ',')",
+      "runAfter": {
+        "Calculate_Date_Range": ["Succeeded"]
+      }
+    },
+    "For_Each_NAICS": {
+      "type": "Foreach",
+      "foreach": "@outputs('Split_NAICS_Codes')",
+      "actions": {
+        "Build_USASpending_Request": {
+          "type": "Compose",
+          "inputs": {
+            "filters": {
+              "time_period": [
+                {
+                  "date_type": "action_date",
+                  "start_date": "2020-01-01",
+                  "end_date": "@{formatDateTime(utcNow(), 'yyyy-MM-dd')}"
+                }
+              ],
+              "award_type_codes": ["A", "B", "C", "D", "IDV_A", "IDV_B", "IDV_C"],
+              "naics_codes": ["@{items('For_Each_NAICS')}"],
+              "award_amounts": [
+                {
+                  "lower_bound": "@{parameters('MIN_CONTRACT_VALUE')}"
+                }
+              ]
+            },
+            "fields": [
+              "Award ID",
+              "generated_unique_award_id",
+              "Recipient Name",
+              "Recipient UEI",
+              "Award Amount",
+              "Description",
+              "Period of Performance Start Date",
+              "Period of Performance Current End Date",
+              "Period of Performance Potential End Date",
+              "Awarding Agency",
+              "Awarding Agency Code",
+              "NAICS Code",
+              "NAICS Description",
+              "PSC Code",
+              "PSC Description",
+              "Award Type",
+              "Award Type Code",
+              "Set Aside Type",
+              "Extent Competed",
+              "Number of Offers Received",
+              "piid",
+              "parent_award_piid"
+            ],
+            "page": 1,
+            "limit": 100,
+            "sort": "Award Amount",
+            "order": "desc"
+          }
+        },
+        "Call_USASpending_API": {
+          "type": "Http",
+          "inputs": {
+            "method": "POST",
+            "uri": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "@outputs('Build_USASpending_Request')",
+            "retryPolicy": {
+              "type": "exponential",
+              "count": 5,
+              "interval": "PT10S",
+              "maximumInterval": "PT1H"
+            }
+          },
+          "runAfter": {
+            "Build_USASpending_Request": ["Succeeded"]
+          }
+        },
+        "Parse_Response": {
+          "type": "ParseJson",
+          "inputs": {
+            "content": "@body('Call_USASpending_API')",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "page_metadata": {
+                  "type": "object",
+                  "properties": {
+                    "hasNext": {"type": "boolean"},
+                    "page": {"type": "integer"}
+                  }
+                }
+              }
+            }
+          },
+          "runAfter": {
+            "Call_USASpending_API": ["Succeeded"]
+          }
+        },
+        "Filter_By_Expiry_Date": {
+          "type": "Query",
+          "inputs": {
+            "from": "@body('Parse_Response')?['results']",
+            "where": "@and(not(empty(item()?['Period of Performance Current End Date'])), greaterOrEquals(item()?['Period of Performance Current End Date'], formatDateTime(utcNow(), 'yyyy-MM-dd')), lessOrEquals(item()?['Period of Performance Current End Date'], formatDateTime(outputs('Calculate_Date_Range')?['endDate'], 'yyyy-MM-dd')))"
+          },
+          "runAfter": {
+            "Parse_Response": ["Succeeded"]
+          }
+        },
+        "Process_Each_Award": {
+          "type": "Foreach",
+          "foreach": "@body('Filter_By_Expiry_Date')",
+          "actions": {
+            "Check_Existing_Award": {
+              "type": "ApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "fcc_awards",
+                  "$filter": "fcc_piid eq '@{items('Process_Each_Award')?['piid']}' and fcc_parent_piid eq '@{items('Process_Each_Award')?['parent_award_piid']}'"
+                }
+              }
+            },
+            "Condition_Award_Exists": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "greater": [
+                      "@length(body('Check_Existing_Award')?['value'])",
+                      0
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "Update_Existing_Award": {
+                  "type": "ApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "fcc_awards",
+                      "recordId": "@{first(body('Check_Existing_Award')?['value'])?['fcc_awardid']}",
+                      "item": {
+                        "fcc_title": "@{items('Process_Each_Award')?['Description']}",
+                        "fcc_total_obligation": "@{items('Process_Each_Award')?['Award Amount']}",
+                        "fcc_pop_current_end": "@{items('Process_Each_Award')?['Period of Performance Current End Date']}",
+                        "fcc_pop_potential_end": "@{items('Process_Each_Award')?['Period of Performance Potential End Date']}",
+                        "fcc_extent_competed": "@{items('Process_Each_Award')?['Extent Competed']}",
+                        "fcc_num_offers": "@{items('Process_Each_Award')?['Number of Offers Received']}",
+                        "fcc_last_synced": "@{utcNow()}"
+                      }
+                    }
+                  }
+                },
+                "Increment_Updated": {
+                  "type": "IncrementVariable",
+                  "inputs": {
+                    "name": "SyncStats",
+                    "value": {
+                      "updated": 1
+                    }
+                  },
+                  "runAfter": {
+                    "Update_Existing_Award": ["Succeeded"]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Upsert_Vendor": {
+                    "type": "ApiConnection",
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_commondataserviceforapps",
+                        "operationId": "PerformBoundAction",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                      },
+                      "parameters": {
+                        "entityName": "fcc_vendors",
+                        "actionName": "Microsoft.Dynamics.CRM.UpsertMultiple",
+                        "item": {
+                          "Targets": [
+                            {
+                              "fcc_uei": "@{items('Process_Each_Award')?['Recipient UEI']}",
+                              "fcc_name": "@{items('Process_Each_Award')?['Recipient Name']}"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "Create_New_Award": {
+                    "type": "ApiConnection",
+                    "inputs": {
+                      "host": {
+                        "connectionName": "shared_commondataserviceforapps",
+                        "operationId": "CreateRecord",
+                        "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                      },
+                      "parameters": {
+                        "entityName": "fcc_awards",
+                        "item": {
+                          "fcc_piid": "@{items('Process_Each_Award')?['piid']}",
+                          "fcc_parent_piid": "@{items('Process_Each_Award')?['parent_award_piid']}",
+                          "fcc_usaspending_id": "@{items('Process_Each_Award')?['generated_unique_award_id']}",
+                          "fcc_title": "@{items('Process_Each_Award')?['Description']}",
+                          "fcc_award_type": "@{items('Process_Each_Award')?['Award Type Code']}",
+                          "fcc_award_type_desc": "@{items('Process_Each_Award')?['Award Type']}",
+                          "fcc_naics": "@{items('Process_Each_Award')?['NAICS Code']}",
+                          "fcc_naics_desc": "@{items('Process_Each_Award')?['NAICS Description']}",
+                          "fcc_psc": "@{items('Process_Each_Award')?['PSC Code']}",
+                          "fcc_psc_desc": "@{items('Process_Each_Award')?['PSC Description']}",
+                          "fcc_set_aside": "@{items('Process_Each_Award')?['Set Aside Type']}",
+                          "fcc_pop_start": "@{items('Process_Each_Award')?['Period of Performance Start Date']}",
+                          "fcc_pop_current_end": "@{items('Process_Each_Award')?['Period of Performance Current End Date']}",
+                          "fcc_pop_potential_end": "@{items('Process_Each_Award')?['Period of Performance Potential End Date']}",
+                          "fcc_total_obligation": "@{items('Process_Each_Award')?['Award Amount']}",
+                          "fcc_extent_competed": "@{items('Process_Each_Award')?['Extent Competed']}",
+                          "fcc_num_offers": "@{items('Process_Each_Award')?['Number of Offers Received']}",
+                          "fcc_source": "usaspending",
+                          "fcc_last_synced": "@{utcNow()}"
+                        }
+                      }
+                    },
+                    "runAfter": {
+                      "Upsert_Vendor": ["Succeeded"]
+                    }
+                  },
+                  "Increment_Created": {
+                    "type": "IncrementVariable",
+                    "inputs": {
+                      "name": "SyncStats",
+                      "value": {
+                        "created": 1
+                      }
+                    },
+                    "runAfter": {
+                      "Create_New_Award": ["Succeeded"]
+                    }
+                  }
+                }
+              },
+              "runAfter": {
+                "Check_Existing_Award": ["Succeeded"]
+              }
+            }
+          },
+          "runAfter": {
+            "Filter_By_Expiry_Date": ["Succeeded"]
+          },
+          "runtimeConfiguration": {
+            "concurrency": {
+              "repetitions": 20
+            }
+          }
+        }
+      },
+      "runAfter": {
+        "Split_NAICS_Codes": ["Succeeded"]
+      }
+    },
+    "Log_Sync_Results": {
+      "type": "Compose",
+      "inputs": {
+        "flowName": "USASpending Daily Sync",
+        "completedAt": "@{utcNow()}",
+        "statistics": "@variables('SyncStats')"
+      },
+      "runAfter": {
+        "For_Each_NAICS": ["Succeeded"]
+      }
+    }
+  },
+  "outputs": {}
+}

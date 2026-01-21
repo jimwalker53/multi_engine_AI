@@ -1,0 +1,290 @@
+{
+  "$schema": "https://schemas.microsoft.com/powerapps/2020-04/dataverse/table.json",
+  "name": "fcc_award",
+  "displayName": "Federal Contract Award",
+  "pluralName": "fcc_awards",
+  "description": "Federal contract awards tracked for capture management",
+  "primaryColumn": "fcc_piid",
+  "ownershipType": "Organization",
+  "columns": [
+    {
+      "name": "fcc_piid",
+      "displayName": "PIID",
+      "type": "Text",
+      "maxLength": 50,
+      "required": true,
+      "description": "Procurement Instrument Identifier"
+    },
+    {
+      "name": "fcc_parent_piid",
+      "displayName": "Parent PIID",
+      "type": "Text",
+      "maxLength": 50,
+      "required": false,
+      "description": "Parent award PIID for task orders"
+    },
+    {
+      "name": "fcc_usaspending_id",
+      "displayName": "USASpending ID",
+      "type": "Text",
+      "maxLength": 100,
+      "required": false,
+      "description": "Generated unique award ID from USASpending"
+    },
+    {
+      "name": "fcc_title",
+      "displayName": "Title",
+      "type": "Text",
+      "maxLength": 500,
+      "required": false,
+      "description": "Award title/description"
+    },
+    {
+      "name": "fcc_description",
+      "displayName": "Description",
+      "type": "Memo",
+      "maxLength": 10000,
+      "required": false,
+      "description": "Detailed description or SOW summary"
+    },
+    {
+      "name": "fcc_award_type",
+      "displayName": "Award Type",
+      "type": "Text",
+      "maxLength": 50,
+      "required": true,
+      "description": "Contract type code"
+    },
+    {
+      "name": "fcc_award_type_desc",
+      "displayName": "Award Type Description",
+      "type": "Text",
+      "maxLength": 255,
+      "required": false
+    },
+    {
+      "name": "fcc_vehicle_name",
+      "displayName": "Vehicle Name",
+      "type": "Text",
+      "maxLength": 255,
+      "required": false,
+      "description": "Contract vehicle (SEWP, OASIS, etc.)"
+    },
+    {
+      "name": "fcc_agency",
+      "displayName": "Awarding Agency",
+      "type": "Lookup",
+      "targetTable": "fcc_agency",
+      "required": false
+    },
+    {
+      "name": "fcc_vendor",
+      "displayName": "Prime Vendor",
+      "type": "Lookup",
+      "targetTable": "fcc_vendor",
+      "required": false
+    },
+    {
+      "name": "fcc_naics",
+      "displayName": "NAICS Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": false,
+      "description": "Primary NAICS code"
+    },
+    {
+      "name": "fcc_naics_desc",
+      "displayName": "NAICS Description",
+      "type": "Text",
+      "maxLength": 255,
+      "required": false
+    },
+    {
+      "name": "fcc_psc",
+      "displayName": "PSC Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": false,
+      "description": "Product Service Code"
+    },
+    {
+      "name": "fcc_psc_desc",
+      "displayName": "PSC Description",
+      "type": "Text",
+      "maxLength": 255,
+      "required": false
+    },
+    {
+      "name": "fcc_set_aside",
+      "displayName": "Set-Aside Type",
+      "type": "Text",
+      "maxLength": 50,
+      "required": false
+    },
+    {
+      "name": "fcc_set_aside_desc",
+      "displayName": "Set-Aside Description",
+      "type": "Text",
+      "maxLength": 255,
+      "required": false
+    },
+    {
+      "name": "fcc_is_small_business",
+      "displayName": "Small Business",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_pop_start",
+      "displayName": "POP Start Date",
+      "type": "Date",
+      "required": false
+    },
+    {
+      "name": "fcc_pop_current_end",
+      "displayName": "POP Current End Date",
+      "type": "Date",
+      "required": false,
+      "description": "Current period of performance end"
+    },
+    {
+      "name": "fcc_pop_potential_end",
+      "displayName": "POP Potential End Date",
+      "type": "Date",
+      "required": false,
+      "description": "End date with all options"
+    },
+    {
+      "name": "fcc_days_to_expiry",
+      "displayName": "Days to Expiry",
+      "type": "WholeNumber",
+      "required": false,
+      "description": "Calculated days until current POP end"
+    },
+    {
+      "name": "fcc_total_obligation",
+      "displayName": "Total Obligated",
+      "type": "Currency",
+      "required": false,
+      "minValue": 0,
+      "maxValue": 100000000000
+    },
+    {
+      "name": "fcc_total_ceiling",
+      "displayName": "Total Ceiling",
+      "type": "Currency",
+      "required": false,
+      "minValue": 0,
+      "maxValue": 100000000000
+    },
+    {
+      "name": "fcc_ceiling_utilization",
+      "displayName": "Ceiling Utilization %",
+      "type": "Decimal",
+      "precision": 2,
+      "required": false
+    },
+    {
+      "name": "fcc_extent_competed",
+      "displayName": "Extent Competed",
+      "type": "Text",
+      "maxLength": 100,
+      "required": false
+    },
+    {
+      "name": "fcc_num_offers",
+      "displayName": "Number of Offers",
+      "type": "WholeNumber",
+      "required": false
+    },
+    {
+      "name": "fcc_is_competed",
+      "displayName": "Is Competed",
+      "type": "Boolean",
+      "default": true
+    },
+    {
+      "name": "fcc_incumbent_months",
+      "displayName": "Incumbent Duration (Months)",
+      "type": "WholeNumber",
+      "required": false
+    },
+    {
+      "name": "fcc_is_recompete",
+      "displayName": "Is Recompete",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_oem_tags",
+      "displayName": "OEM Tags",
+      "type": "Text",
+      "maxLength": 1000,
+      "required": false,
+      "description": "Comma-separated OEM/technology tags"
+    },
+    {
+      "name": "fcc_priority_score",
+      "displayName": "Priority Score",
+      "type": "Decimal",
+      "precision": 4,
+      "minValue": 0,
+      "maxValue": 1,
+      "required": false,
+      "description": "Calculated capture priority 0-1"
+    },
+    {
+      "name": "fcc_score_factors",
+      "displayName": "Score Factors",
+      "type": "Memo",
+      "maxLength": 5000,
+      "required": false,
+      "description": "JSON with scoring breakdown"
+    },
+    {
+      "name": "fcc_last_scored",
+      "displayName": "Last Scored",
+      "type": "DateTime",
+      "required": false
+    },
+    {
+      "name": "fcc_analyst_notes",
+      "displayName": "Analyst Notes",
+      "type": "Memo",
+      "maxLength": 10000,
+      "required": false
+    },
+    {
+      "name": "fcc_last_synced",
+      "displayName": "Last Synced",
+      "type": "DateTime",
+      "required": false
+    },
+    {
+      "name": "fcc_source",
+      "displayName": "Data Source",
+      "type": "Text",
+      "maxLength": 50,
+      "default": "usaspending"
+    }
+  ],
+  "indexes": [
+    {
+      "name": "idx_piid",
+      "columns": ["fcc_piid", "fcc_parent_piid"],
+      "isUnique": true
+    },
+    {
+      "name": "idx_expiry",
+      "columns": ["fcc_pop_current_end"]
+    },
+    {
+      "name": "idx_priority",
+      "columns": ["fcc_priority_score"]
+    },
+    {
+      "name": "idx_naics",
+      "columns": ["fcc_naics"]
+    }
+  ]
+}

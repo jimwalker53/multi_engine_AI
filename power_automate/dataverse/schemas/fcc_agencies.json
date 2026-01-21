@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schemas.microsoft.com/powerapps/2020-04/dataverse/table.json",
+  "name": "fcc_agency",
+  "displayName": "Agency",
+  "pluralName": "fcc_agencies",
+  "description": "Federal agencies for award tracking",
+  "primaryColumn": "fcc_name",
+  "ownershipType": "Organization",
+  "columns": [
+    {
+      "name": "fcc_code",
+      "displayName": "Agency Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": true
+    },
+    {
+      "name": "fcc_name",
+      "displayName": "Name",
+      "type": "Text",
+      "maxLength": 255,
+      "required": true
+    },
+    {
+      "name": "fcc_abbreviation",
+      "displayName": "Abbreviation",
+      "type": "Text",
+      "maxLength": 20,
+      "required": false
+    },
+    {
+      "name": "fcc_toptier_code",
+      "displayName": "Top-Tier Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": false
+    },
+    {
+      "name": "fcc_subtier_code",
+      "displayName": "Sub-Tier Code",
+      "type": "Text",
+      "maxLength": 10,
+      "required": false
+    },
+    {
+      "name": "fcc_is_toptier",
+      "displayName": "Is Top-Tier",
+      "type": "Boolean",
+      "default": false
+    },
+    {
+      "name": "fcc_parent_agency",
+      "displayName": "Parent Agency",
+      "type": "Lookup",
+      "targetTable": "fcc_agency",
+      "required": false
+    },
+    {
+      "name": "fcc_is_target",
+      "displayName": "Target Agency",
+      "type": "Boolean",
+      "default": false,
+      "description": "Flag for priority targeting"
+    },
+    {
+      "name": "fcc_priority_tier",
+      "displayName": "Priority Tier",
+      "type": "Choice",
+      "choices": [
+        {"value": 1, "label": "Tier 1 - Primary"},
+        {"value": 2, "label": "Tier 2 - Secondary"},
+        {"value": 3, "label": "Tier 3 - Opportunistic"}
+      ],
+      "required": false
+    },
+    {
+      "name": "fcc_notes",
+      "displayName": "Notes",
+      "type": "Memo",
+      "maxLength": 5000,
+      "required": false
+    }
+  ],
+  "indexes": [
+    {
+      "name": "idx_code",
+      "columns": ["fcc_code"],
+      "isUnique": true
+    },
+    {
+      "name": "idx_target",
+      "columns": ["fcc_is_target"]
+    }
+  ]
+}

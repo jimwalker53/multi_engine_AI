@@ -1,0 +1,316 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "name": "FCC - Calculate Priority Scores",
+    "description": "Calculates capture priority scores for all expiring awards",
+    "category": "Federal Contracts Catalog"
+  },
+  "parameters": {
+    "TARGET_NAICS": {
+      "type": "String",
+      "defaultValue": "541512,541513,541519,541611,541690,518210"
+    },
+    "TARGET_AGENCIES": {
+      "type": "String",
+      "defaultValue": "DHS,VA,DOD,HHS,Treasury"
+    },
+    "OEM_KEYWORDS": {
+      "type": "String",
+      "defaultValue": "CyberArk,SailPoint,Okta,AWS,Azure,ServiceNow,Splunk,Palo Alto"
+    },
+    "MIN_CONTRACT_VALUE": {
+      "type": "Int",
+      "defaultValue": 100000
+    },
+    "MAX_EXPIRY_MONTHS": {
+      "type": "Int",
+      "defaultValue": 24
+    },
+    "WEIGHT_TIME_TO_EXPIRY": {
+      "type": "Float",
+      "defaultValue": 0.25
+    },
+    "WEIGHT_VALUE": {
+      "type": "Float",
+      "defaultValue": 0.20
+    },
+    "WEIGHT_NAICS_MATCH": {
+      "type": "Float",
+      "defaultValue": 0.15
+    },
+    "WEIGHT_OEM_MATCH": {
+      "type": "Float",
+      "defaultValue": 0.15
+    },
+    "WEIGHT_AGENCY_FIT": {
+      "type": "Float",
+      "defaultValue": 0.15
+    },
+    "WEIGHT_COMPETITION": {
+      "type": "Float",
+      "defaultValue": 0.10
+    }
+  },
+  "triggers": {
+    "Recurrence": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Day",
+        "interval": 1,
+        "schedule": {
+          "hours": ["5"],
+          "minutes": [0]
+        },
+        "timeZone": "Eastern Standard Time"
+      }
+    }
+  },
+  "actions": {
+    "Initialize_Scoring_Run_ID": {
+      "type": "InitializeVariable",
+      "inputs": {
+        "variables": [
+          {
+            "name": "ScoringRunId",
+            "type": "String",
+            "value": "@{guid()}"
+          }
+        ]
+      },
+      "runAfter": {}
+    },
+    "Initialize_Scored_Count": {
+      "type": "InitializeVariable",
+      "inputs": {
+        "variables": [
+          {
+            "name": "ScoredCount",
+            "type": "Integer",
+            "value": 0
+          }
+        ]
+      },
+      "runAfter": {
+        "Initialize_Scoring_Run_ID": ["Succeeded"]
+      }
+    },
+    "Split_Target_NAICS": {
+      "type": "Compose",
+      "inputs": "@split(parameters('TARGET_NAICS'), ',')",
+      "runAfter": {
+        "Initialize_Scored_Count": ["Succeeded"]
+      }
+    },
+    "Split_Target_Agencies": {
+      "type": "Compose",
+      "inputs": "@split(parameters('TARGET_AGENCIES'), ',')",
+      "runAfter": {
+        "Split_Target_NAICS": ["Succeeded"]
+      }
+    },
+    "Split_OEM_Keywords": {
+      "type": "Compose",
+      "inputs": "@split(parameters('OEM_KEYWORDS'), ',')",
+      "runAfter": {
+        "Split_Target_Agencies": ["Succeeded"]
+      }
+    },
+    "Get_Expiring_Awards": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_commondataserviceforapps",
+          "operationId": "ListRecords",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+        },
+        "parameters": {
+          "entityName": "fcc_awards",
+          "$filter": "fcc_pop_current_end ge @{formatDateTime(utcNow(), 'yyyy-MM-dd')} and fcc_pop_current_end le @{formatDateTime(addToTime(utcNow(), parameters('MAX_EXPIRY_MONTHS'), 'Month'), 'yyyy-MM-dd')}",
+          "$top": 5000
+        }
+      },
+      "runAfter": {
+        "Split_OEM_Keywords": ["Succeeded"]
+      }
+    },
+    "Score_Each_Award": {
+      "type": "Foreach",
+      "foreach": "@body('Get_Expiring_Awards')?['value']",
+      "actions": {
+        "Calculate_Days_To_Expiry": {
+          "type": "Compose",
+          "inputs": "@div(sub(ticks(items('Score_Each_Award')?['fcc_pop_current_end']), ticks(utcNow())), 864000000000)"
+        },
+        "Calculate_Time_Factor": {
+          "type": "Compose",
+          "inputs": "@if(greater(outputs('Calculate_Days_To_Expiry'), mul(parameters('MAX_EXPIRY_MONTHS'), 30)), 0, max(0, sub(1, div(outputs('Calculate_Days_To_Expiry'), mul(parameters('MAX_EXPIRY_MONTHS'), 30)))))",
+          "runAfter": {
+            "Calculate_Days_To_Expiry": ["Succeeded"]
+          },
+          "description": "Linear decay: closer expiry = higher score"
+        },
+        "Calculate_Value_Factor": {
+          "type": "Compose",
+          "inputs": "@if(less(coalesce(items('Score_Each_Award')?['fcc_total_ceiling'], items('Score_Each_Award')?['fcc_total_obligation'], 0), parameters('MIN_CONTRACT_VALUE')), 0, min(1, div(sub(if(greater(coalesce(items('Score_Each_Award')?['fcc_total_ceiling'], 0), 0), log(coalesce(items('Score_Each_Award')?['fcc_total_ceiling'], 1)), log(coalesce(items('Score_Each_Award')?['fcc_total_obligation'], 1))), log(parameters('MIN_CONTRACT_VALUE'))), sub(8, log(parameters('MIN_CONTRACT_VALUE'))))))",
+          "runAfter": {
+            "Calculate_Time_Factor": ["Succeeded"]
+          },
+          "description": "Log scale: $100K=0.2, $1M=0.5, $10M=0.8, $100M=1.0"
+        },
+        "Check_NAICS_Match": {
+          "type": "Compose",
+          "inputs": "@if(contains(outputs('Split_Target_NAICS'), items('Score_Each_Award')?['fcc_naics']), 1, 0)",
+          "runAfter": {
+            "Calculate_Value_Factor": ["Succeeded"]
+          }
+        },
+        "Count_OEM_Matches": {
+          "type": "Compose",
+          "inputs": {
+            "matchCount": "@length(intersection(outputs('Split_OEM_Keywords'), if(empty(items('Score_Each_Award')?['fcc_oem_tags']), createArray(), split(items('Score_Each_Award')?['fcc_oem_tags'], ','))))"
+          },
+          "runAfter": {
+            "Check_NAICS_Match": ["Succeeded"]
+          }
+        },
+        "Calculate_OEM_Factor": {
+          "type": "Compose",
+          "inputs": "@if(equals(outputs('Count_OEM_Matches')?['matchCount'], 0), 0, min(1, add(0.3, mul(outputs('Count_OEM_Matches')?['matchCount'], 0.25))))",
+          "runAfter": {
+            "Count_OEM_Matches": ["Succeeded"]
+          }
+        },
+        "Get_Agency_Info": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_commondataserviceforapps",
+              "operationId": "GetItem",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+            },
+            "parameters": {
+              "entityName": "fcc_agencies",
+              "recordId": "@{items('Score_Each_Award')?['_fcc_agency_value']}"
+            }
+          },
+          "runAfter": {
+            "Calculate_OEM_Factor": ["Succeeded"]
+          }
+        },
+        "Calculate_Agency_Factor": {
+          "type": "Compose",
+          "inputs": "@if(equals(body('Get_Agency_Info')?['fcc_is_target'], true), 0.9, if(contains(outputs('Split_Target_Agencies'), body('Get_Agency_Info')?['fcc_abbreviation']), 0.8, 0.3))",
+          "runAfter": {
+            "Get_Agency_Info": ["Succeeded", "Failed"]
+          }
+        },
+        "Calculate_Competition_Factor": {
+          "type": "Compose",
+          "inputs": {
+            "base": 0.5,
+            "competed_adj": "@if(equals(items('Score_Each_Award')?['fcc_is_competed'], true), -0.1, 0.2)",
+            "offers_adj": "@if(empty(items('Score_Each_Award')?['fcc_num_offers']), 0, if(equals(items('Score_Each_Award')?['fcc_num_offers'], 1), 0.2, if(lessOrEquals(items('Score_Each_Award')?['fcc_num_offers'], 3), 0.1, if(greater(items('Score_Each_Award')?['fcc_num_offers'], 10), -0.2, 0))))",
+            "setaside_adj": "@if(empty(items('Score_Each_Award')?['fcc_set_aside']), 0, 0.1)"
+          },
+          "runAfter": {
+            "Calculate_Agency_Factor": ["Succeeded"]
+          }
+        },
+        "Compute_Competition_Score": {
+          "type": "Compose",
+          "inputs": "@max(0, min(1, add(add(add(outputs('Calculate_Competition_Factor')?['base'], outputs('Calculate_Competition_Factor')?['competed_adj']), outputs('Calculate_Competition_Factor')?['offers_adj']), outputs('Calculate_Competition_Factor')?['setaside_adj'])))",
+          "runAfter": {
+            "Calculate_Competition_Factor": ["Succeeded"]
+          }
+        },
+        "Calculate_Final_Score": {
+          "type": "Compose",
+          "inputs": "@min(1, max(0, add(add(add(add(add(mul(outputs('Calculate_Time_Factor'), parameters('WEIGHT_TIME_TO_EXPIRY')), mul(outputs('Calculate_Value_Factor'), parameters('WEIGHT_VALUE'))), mul(outputs('Check_NAICS_Match'), parameters('WEIGHT_NAICS_MATCH'))), mul(outputs('Calculate_OEM_Factor'), parameters('WEIGHT_OEM_MATCH'))), mul(outputs('Calculate_Agency_Factor'), parameters('WEIGHT_AGENCY_FIT'))), mul(outputs('Compute_Competition_Score'), parameters('WEIGHT_COMPETITION')))))",
+          "runAfter": {
+            "Compute_Competition_Score": ["Succeeded"]
+          }
+        },
+        "Build_Score_Factors_JSON": {
+          "type": "Compose",
+          "inputs": {
+            "factors": {
+              "time_to_expiry": "@outputs('Calculate_Time_Factor')",
+              "value": "@outputs('Calculate_Value_Factor')",
+              "naics_match": "@outputs('Check_NAICS_Match')",
+              "oem_match": "@outputs('Calculate_OEM_Factor')",
+              "agency_fit": "@outputs('Calculate_Agency_Factor')",
+              "competition": "@outputs('Compute_Competition_Score')"
+            },
+            "weights": {
+              "time_to_expiry": "@parameters('WEIGHT_TIME_TO_EXPIRY')",
+              "value": "@parameters('WEIGHT_VALUE')",
+              "naics_match": "@parameters('WEIGHT_NAICS_MATCH')",
+              "oem_match": "@parameters('WEIGHT_OEM_MATCH')",
+              "agency_fit": "@parameters('WEIGHT_AGENCY_FIT')",
+              "competition": "@parameters('WEIGHT_COMPETITION')"
+            },
+            "scoring_run_id": "@variables('ScoringRunId')"
+          },
+          "runAfter": {
+            "Calculate_Final_Score": ["Succeeded"]
+          }
+        },
+        "Update_Award_Score": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_commondataserviceforapps",
+              "operationId": "UpdateRecord",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+            },
+            "parameters": {
+              "entityName": "fcc_awards",
+              "recordId": "@{items('Score_Each_Award')?['fcc_awardid']}",
+              "item": {
+                "fcc_priority_score": "@outputs('Calculate_Final_Score')",
+                "fcc_score_factors": "@{string(outputs('Build_Score_Factors_JSON'))}",
+                "fcc_days_to_expiry": "@int(outputs('Calculate_Days_To_Expiry'))",
+                "fcc_last_scored": "@{utcNow()}"
+              }
+            }
+          },
+          "runAfter": {
+            "Build_Score_Factors_JSON": ["Succeeded"]
+          }
+        },
+        "Increment_Scored_Count": {
+          "type": "IncrementVariable",
+          "inputs": {
+            "name": "ScoredCount",
+            "value": 1
+          },
+          "runAfter": {
+            "Update_Award_Score": ["Succeeded"]
+          }
+        }
+      },
+      "runAfter": {
+        "Get_Expiring_Awards": ["Succeeded"]
+      },
+      "runtimeConfiguration": {
+        "concurrency": {
+          "repetitions": 50
+        }
+      }
+    },
+    "Log_Scoring_Results": {
+      "type": "Compose",
+      "inputs": {
+        "flowName": "Calculate Priority Scores",
+        "scoringRunId": "@variables('ScoringRunId')",
+        "completedAt": "@{utcNow()}",
+        "awardsScored": "@variables('ScoredCount')"
+      },
+      "runAfter": {
+        "Score_Each_Award": ["Succeeded"]
+      }
+    }
+  },
+  "outputs": {}
+}

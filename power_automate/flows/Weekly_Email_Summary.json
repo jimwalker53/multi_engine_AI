@@ -1,0 +1,164 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "name": "FCC - Weekly Email Summary",
+    "description": "Sends weekly summary of top priority federal contracts to BD team",
+    "category": "Federal Contracts Catalog"
+  },
+  "parameters": {
+    "NOTIFICATION_EMAIL": {
+      "type": "String",
+      "defaultValue": "bd-team@yourcompany.com"
+    },
+    "TOP_N_AWARDS": {
+      "type": "Int",
+      "defaultValue": 50
+    },
+    "MIN_PRIORITY_SCORE": {
+      "type": "Float",
+      "defaultValue": 0.5
+    }
+  },
+  "triggers": {
+    "Recurrence": {
+      "type": "Recurrence",
+      "recurrence": {
+        "frequency": "Week",
+        "interval": 1,
+        "schedule": {
+          "weekDays": ["Monday"],
+          "hours": ["8"],
+          "minutes": [0]
+        },
+        "timeZone": "Eastern Standard Time"
+      }
+    }
+  },
+  "actions": {
+    "Get_Top_Priority_Awards": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_commondataserviceforapps",
+          "operationId": "ListRecords",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+        },
+        "parameters": {
+          "entityName": "fcc_awards",
+          "$filter": "fcc_priority_score ge @{parameters('MIN_PRIORITY_SCORE')} and fcc_pop_current_end ge @{formatDateTime(utcNow(), 'yyyy-MM-dd')}",
+          "$orderby": "fcc_priority_score desc",
+          "$top": "@{parameters('TOP_N_AWARDS')}",
+          "$expand": "fcc_agency($select=fcc_name,fcc_abbreviation),fcc_vendor($select=fcc_name,fcc_socioeconomic)"
+        }
+      },
+      "runAfter": {}
+    },
+    "Get_Summary_Statistics": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_commondataserviceforapps",
+          "operationId": "ListRecords",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+        },
+        "parameters": {
+          "entityName": "fcc_awards",
+          "$filter": "fcc_pop_current_end ge @{formatDateTime(utcNow(), 'yyyy-MM-dd')} and fcc_pop_current_end le @{formatDateTime(addToTime(utcNow(), 24, 'Month'), 'yyyy-MM-dd')}",
+          "$count": true
+        }
+      },
+      "runAfter": {}
+    },
+    "Calculate_Value_Totals": {
+      "type": "Compose",
+      "inputs": {
+        "totalAwards": "@length(body('Get_Summary_Statistics')?['value'])",
+        "highPriorityCount": "@length(body('Get_Top_Priority_Awards')?['value'])",
+        "totalCeiling": "@sum(body('Get_Top_Priority_Awards')?['value'], 'fcc_total_ceiling')"
+      },
+      "runAfter": {
+        "Get_Top_Priority_Awards": ["Succeeded"],
+        "Get_Summary_Statistics": ["Succeeded"]
+      }
+    },
+    "Build_Award_Table_Rows": {
+      "type": "Select",
+      "inputs": {
+        "from": "@body('Get_Top_Priority_Awards')?['value']",
+        "select": {
+          "Score": "@{formatNumber(item()?['fcc_priority_score'], 'N2')}",
+          "PIID": "@{item()?['fcc_piid']}",
+          "Title": "@{take(coalesce(item()?['fcc_title'], 'N/A'), 60)}",
+          "Agency": "@{coalesce(item()?['fcc_agency']?['fcc_abbreviation'], item()?['fcc_agency']?['fcc_name'], 'Unknown')}",
+          "Vendor": "@{take(coalesce(item()?['fcc_vendor']?['fcc_name'], 'Unknown'), 30)}",
+          "Value": "@{formatNumber(coalesce(item()?['fcc_total_ceiling'], item()?['fcc_total_obligation'], 0), 'C0')}",
+          "Expiry": "@{formatDateTime(item()?['fcc_pop_current_end'], 'MMM dd, yyyy')}",
+          "DaysLeft": "@{item()?['fcc_days_to_expiry']}",
+          "NAICS": "@{item()?['fcc_naics']}",
+          "OEMs": "@{coalesce(item()?['fcc_oem_tags'], '-')}"
+        }
+      },
+      "runAfter": {
+        "Calculate_Value_Totals": ["Succeeded"]
+      }
+    },
+    "Build_HTML_Email": {
+      "type": "Compose",
+      "inputs": "<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 20px; background-color: #f5f5f5; }\n    .container { max-width: 1200px; margin: 0 auto; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }\n    .header { background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white; padding: 30px; border-radius: 8px 8px 0 0; }\n    .header h1 { margin: 0 0 10px 0; font-size: 28px; }\n    .header p { margin: 0; opacity: 0.9; font-size: 14px; }\n    .stats { display: flex; padding: 20px 30px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }\n    .stat-box { flex: 1; text-align: center; padding: 15px; }\n    .stat-box .number { font-size: 32px; font-weight: bold; color: #2c5282; }\n    .stat-box .label { font-size: 12px; color: #718096; text-transform: uppercase; }\n    .content { padding: 30px; }\n    table { width: 100%; border-collapse: collapse; font-size: 13px; }\n    th { background: #edf2f7; padding: 12px 8px; text-align: left; font-weight: 600; color: #4a5568; border-bottom: 2px solid #cbd5e0; }\n    td { padding: 12px 8px; border-bottom: 1px solid #e2e8f0; }\n    tr:hover { background: #f7fafc; }\n    .score { font-weight: bold; color: #2c5282; }\n    .score-high { color: #276749; }\n    .score-med { color: #b7791f; }\n    .expiry-urgent { color: #c53030; font-weight: bold; }\n    .oem-tag { display: inline-block; background: #e2e8f0; padding: 2px 8px; border-radius: 4px; font-size: 11px; margin: 1px; }\n    .footer { padding: 20px 30px; background: #f8fafc; border-radius: 0 0 8px 8px; font-size: 12px; color: #718096; text-align: center; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <h1>Federal Contracts Catalog</h1>\n      <p>Weekly Priority Report - @{formatDateTime(utcNow(), 'MMMM dd, yyyy')}</p>\n    </div>\n    \n    <div class=\"stats\">\n      <div class=\"stat-box\">\n        <div class=\"number\">@{outputs('Calculate_Value_Totals')?['totalAwards']}</div>\n        <div class=\"label\">Tracked Contracts</div>\n      </div>\n      <div class=\"stat-box\">\n        <div class=\"number\">@{outputs('Calculate_Value_Totals')?['highPriorityCount']}</div>\n        <div class=\"label\">High Priority</div>\n      </div>\n      <div class=\"stat-box\">\n        <div class=\"number\">@{formatNumber(outputs('Calculate_Value_Totals')?['totalCeiling'], 'C0')}</div>\n        <div class=\"label\">Total Ceiling Value</div>\n      </div>\n    </div>\n    \n    <div class=\"content\">\n      <h2 style=\"margin-top: 0; color: #2d3748;\">Top @{parameters('TOP_N_AWARDS')} Priority Targets</h2>\n      <table>\n        <thead>\n          <tr>\n            <th>Score</th>\n            <th>PIID</th>\n            <th>Title</th>\n            <th>Agency</th>\n            <th>Incumbent</th>\n            <th>Value</th>\n            <th>Expiry</th>\n            <th>Days</th>\n            <th>NAICS</th>\n          </tr>\n        </thead>\n        <tbody>\n          @{join(body('Build_Award_Table_Rows'), '')}\n        </tbody>\n      </table>\n    </div>\n    \n    <div class=\"footer\">\n      <p>Generated by Federal Contracts Catalog | Power Automate</p>\n      <p>Access the full dashboard: <a href=\"https://apps.powerapps.com/play/[YOUR-APP-ID]\">Open Dashboard</a></p>\n    </div>\n  </div>\n</body>\n</html>",
+      "runAfter": {
+        "Build_Award_Table_Rows": ["Succeeded"]
+      }
+    },
+    "Format_Table_Rows": {
+      "type": "Select",
+      "inputs": {
+        "from": "@body('Build_Award_Table_Rows')",
+        "select": "<tr><td class=\"score @{if(greaterOrEquals(float(item()?['Score']), 0.7), 'score-high', if(greaterOrEquals(float(item()?['Score']), 0.5), 'score-med', ''))}\">@{item()?['Score']}</td><td>@{item()?['PIID']}</td><td>@{item()?['Title']}</td><td>@{item()?['Agency']}</td><td>@{item()?['Vendor']}</td><td>@{item()?['Value']}</td><td class=\"@{if(less(int(item()?['DaysLeft']), 180), 'expiry-urgent', '')}\">@{item()?['Expiry']}</td><td>@{item()?['DaysLeft']}</td><td>@{item()?['NAICS']}</td></tr>"
+      },
+      "runAfter": {
+        "Build_Award_Table_Rows": ["Succeeded"]
+      }
+    },
+    "Build_Final_HTML": {
+      "type": "Compose",
+      "inputs": "@replace(outputs('Build_HTML_Email'), '@{join(body(''Build_Award_Table_Rows''), '''')}', join(body('Format_Table_Rows'), ''))",
+      "runAfter": {
+        "Build_HTML_Email": ["Succeeded"],
+        "Format_Table_Rows": ["Succeeded"]
+      }
+    },
+    "Send_Email": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_office365",
+          "operationId": "SendEmailV2",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+        },
+        "parameters": {
+          "emailMessage/To": "@{parameters('NOTIFICATION_EMAIL')}",
+          "emailMessage/Subject": "Federal Contracts Catalog - Weekly Priority Report (@{formatDateTime(utcNow(), 'MMM dd')})",
+          "emailMessage/Body": "@{outputs('Build_Final_HTML')}",
+          "emailMessage/Importance": "Normal"
+        }
+      },
+      "runAfter": {
+        "Build_Final_HTML": ["Succeeded"]
+      }
+    },
+    "Log_Email_Sent": {
+      "type": "Compose",
+      "inputs": {
+        "flowName": "Weekly Email Summary",
+        "sentAt": "@{utcNow()}",
+        "recipient": "@{parameters('NOTIFICATION_EMAIL')}",
+        "awardsIncluded": "@{length(body('Get_Top_Priority_Awards')?['value'])}"
+      },
+      "runAfter": {
+        "Send_Email": ["Succeeded"]
+      }
+    }
+  },
+  "outputs": {}
+}

@@ -1,0 +1,523 @@
+# Federal Contracts Catalog - Power Apps Canvas App Definition
+# This YAML describes the app structure. Import into Power Apps Studio.
+
+App:
+  Name: Federal Contracts Catalog
+  Description: Dashboard for tracking and prioritizing federal contract opportunities
+  Theme: Modern Blue
+  StartScreen: MainDashboard
+
+Screens:
+
+  # ============================================
+  # Main Dashboard Screen
+  # ============================================
+  MainDashboard:
+    Name: scrMainDashboard
+    Fill: RGBA(245, 247, 250, 1)
+
+    Controls:
+      # Header
+      - Type: Rectangle
+        Name: rectHeader
+        X: 0
+        Y: 0
+        Width: Parent.Width
+        Height: 80
+        Fill: RGBA(26, 54, 93, 1)
+
+      - Type: Label
+        Name: lblTitle
+        X: 20
+        Y: 20
+        Width: 400
+        Height: 40
+        Text: "Federal Contracts Catalog"
+        Font: Segoe UI
+        FontSize: 24
+        FontWeight: Bold
+        Color: White
+
+      - Type: Label
+        Name: lblSubtitle
+        X: 20
+        Y: 50
+        Width: 400
+        Height: 20
+        Text: "Capture Priority Dashboard"
+        Font: Segoe UI
+        FontSize: 12
+        Color: RGBA(255, 255, 255, 0.8)
+
+      # Stats Cards Row
+      - Type: Rectangle
+        Name: rectStatsContainer
+        X: 20
+        Y: 100
+        Width: Parent.Width - 40
+        Height: 100
+        Fill: White
+        BorderRadius: 8
+
+      - Type: Label
+        Name: lblTotalAwardsNum
+        X: 60
+        Y: 115
+        Width: 200
+        Height: 50
+        Text: CountRows(fcc_awards)
+        FontSize: 32
+        FontWeight: Bold
+        Color: RGBA(44, 82, 130, 1)
+
+      - Type: Label
+        Name: lblTotalAwardsLabel
+        X: 60
+        Y: 160
+        Width: 200
+        Height: 20
+        Text: "TRACKED CONTRACTS"
+        FontSize: 10
+        Color: Gray
+
+      - Type: Label
+        Name: lblHighPriorityNum
+        X: 300
+        Y: 115
+        Width: 200
+        Height: 50
+        Text: CountRows(Filter(fcc_awards, fcc_priority_score >= 0.7))
+        FontSize: 32
+        FontWeight: Bold
+        Color: RGBA(39, 103, 73, 1)
+
+      - Type: Label
+        Name: lblHighPriorityLabel
+        X: 300
+        Y: 160
+        Width: 200
+        Height: 20
+        Text: "HIGH PRIORITY (>0.7)"
+        FontSize: 10
+        Color: Gray
+
+      - Type: Label
+        Name: lblExpiringNum
+        X: 540
+        Y: 115
+        Width: 200
+        Height: 50
+        Text: CountRows(Filter(fcc_awards, fcc_days_to_expiry <= 180))
+        FontSize: 32
+        FontWeight: Bold
+        Color: RGBA(197, 48, 48, 1)
+
+      - Type: Label
+        Name: lblExpiringLabel
+        X: 540
+        Y: 160
+        Width: 200
+        Height: 20
+        Text: "EXPIRING < 6 MONTHS"
+        FontSize: 10
+        Color: Gray
+
+      # Filter Panel
+      - Type: Rectangle
+        Name: rectFilters
+        X: 20
+        Y: 220
+        Width: Parent.Width - 40
+        Height: 60
+        Fill: White
+        BorderRadius: 8
+
+      - Type: Dropdown
+        Name: ddAgency
+        X: 40
+        Y: 235
+        Width: 200
+        Height: 35
+        Items: Distinct(fcc_agencies, fcc_abbreviation)
+        Default: "All Agencies"
+
+      - Type: Dropdown
+        Name: ddNAICS
+        X: 260
+        Y: 235
+        Width: 150
+        Height: 35
+        Items: Distinct(fcc_awards, fcc_naics)
+        Default: "All NAICS"
+
+      - Type: Dropdown
+        Name: ddExpiry
+        X: 430
+        Y: 235
+        Width: 180
+        Height: 35
+        Items: ["All", "< 6 months", "6-12 months", "12-18 months", "18-24 months"]
+        Default: "All"
+
+      - Type: Slider
+        Name: sldMinScore
+        X: 630
+        Y: 235
+        Width: 200
+        Height: 35
+        Min: 0
+        Max: 1
+        Default: 0.5
+
+      - Type: Label
+        Name: lblMinScore
+        X: 840
+        Y: 240
+        Width: 100
+        Height: 25
+        Text: "Min Score: " & Text(sldMinScore.Value, "0.00")
+
+      - Type: Button
+        Name: btnRefresh
+        X: Parent.Width - 140
+        Y: 235
+        Width: 100
+        Height: 35
+        Text: "Refresh"
+        Fill: RGBA(44, 82, 130, 1)
+        Color: White
+        OnSelect: Refresh(fcc_awards)
+
+      # Awards Gallery
+      - Type: Gallery
+        Name: galAwards
+        X: 20
+        Y: 300
+        Width: Parent.Width - 40
+        Height: Parent.Height - 320
+        TemplateFill: White
+        TemplateSize: 80
+        Items: |
+          Sort(
+            Filter(
+              fcc_awards,
+              (ddAgency.Selected.Value = "All Agencies" || fcc_agency.fcc_abbreviation = ddAgency.Selected.Value) &&
+              (ddNAICS.Selected.Value = "All NAICS" || fcc_naics = ddNAICS.Selected.Value) &&
+              fcc_priority_score >= sldMinScore.Value &&
+              fcc_pop_current_end >= Today()
+            ),
+            fcc_priority_score,
+            Descending
+          )
+
+        Template:
+          Controls:
+            - Type: Label
+              Name: lblGalScore
+              X: 10
+              Y: 10
+              Width: 60
+              Height: 60
+              Text: Text(ThisItem.fcc_priority_score, "0.00")
+              Align: Center
+              VerticalAlign: Middle
+              FontSize: 18
+              FontWeight: Bold
+              Fill: |
+                If(ThisItem.fcc_priority_score >= 0.7,
+                   RGBA(198, 246, 213, 1),
+                   If(ThisItem.fcc_priority_score >= 0.5,
+                      RGBA(254, 243, 199, 1),
+                      RGBA(254, 215, 215, 1)))
+              BorderRadius: 8
+
+            - Type: Label
+              Name: lblGalPIID
+              X: 80
+              Y: 10
+              Width: 150
+              Height: 25
+              Text: ThisItem.fcc_piid
+              FontWeight: SemiBold
+
+            - Type: Label
+              Name: lblGalTitle
+              X: 80
+              Y: 35
+              Width: 400
+              Height: 40
+              Text: ThisItem.fcc_title
+              FontSize: 11
+              Color: Gray
+
+            - Type: Label
+              Name: lblGalAgency
+              X: 500
+              Y: 10
+              Width: 100
+              Height: 25
+              Text: ThisItem.fcc_agency.fcc_abbreviation
+              FontWeight: SemiBold
+
+            - Type: Label
+              Name: lblGalVendor
+              X: 500
+              Y: 35
+              Width: 200
+              Height: 20
+              Text: ThisItem.fcc_vendor.fcc_name
+              FontSize: 11
+              Color: Gray
+
+            - Type: Label
+              Name: lblGalValue
+              X: 720
+              Y: 10
+              Width: 120
+              Height: 25
+              Text: Text(ThisItem.fcc_total_ceiling, "$#,##0")
+              Align: Right
+              FontWeight: SemiBold
+
+            - Type: Label
+              Name: lblGalExpiry
+              X: 720
+              Y: 35
+              Width: 120
+              Height: 20
+              Text: Text(ThisItem.fcc_pop_current_end, "mmm dd, yyyy")
+              Align: Right
+              FontSize: 11
+              Color: If(ThisItem.fcc_days_to_expiry < 180, RGBA(197, 48, 48, 1), Gray)
+
+            - Type: Label
+              Name: lblGalDays
+              X: 850
+              Y: 20
+              Width: 80
+              Height: 40
+              Text: ThisItem.fcc_days_to_expiry & " days"
+              Align: Center
+              VerticalAlign: Middle
+              FontSize: 11
+              Fill: If(ThisItem.fcc_days_to_expiry < 180, RGBA(254, 215, 215, 1), RGBA(237, 242, 247, 1))
+              BorderRadius: 4
+
+            - Type: Icon
+              Name: icoDetails
+              X: 940
+              Y: 25
+              Width: 30
+              Height: 30
+              Icon: ChevronRight
+              Color: Gray
+              OnSelect: Navigate(scrAwardDetail, ScreenTransition.Fade, {SelectedAward: ThisItem})
+
+  # ============================================
+  # Award Detail Screen
+  # ============================================
+  AwardDetail:
+    Name: scrAwardDetail
+    Fill: RGBA(245, 247, 250, 1)
+
+    Controls:
+      - Type: Icon
+        Name: icoBack
+        X: 20
+        Y: 20
+        Width: 40
+        Height: 40
+        Icon: Back
+        OnSelect: Back()
+
+      - Type: Label
+        Name: lblDetailTitle
+        X: 70
+        Y: 20
+        Width: Parent.Width - 100
+        Height: 40
+        Text: SelectedAward.fcc_piid
+        FontSize: 24
+        FontWeight: Bold
+
+      # Detail Cards
+      - Type: Rectangle
+        Name: rectDetailMain
+        X: 20
+        Y: 80
+        Width: Parent.Width - 40
+        Height: 300
+        Fill: White
+        BorderRadius: 8
+
+      # Score display
+      - Type: Label
+        Name: lblDetailScore
+        X: 40
+        Y: 100
+        Width: 120
+        Height: 120
+        Text: Text(SelectedAward.fcc_priority_score, "0.00")
+        Align: Center
+        VerticalAlign: Middle
+        FontSize: 36
+        FontWeight: Bold
+        Fill: |
+          If(SelectedAward.fcc_priority_score >= 0.7,
+             RGBA(198, 246, 213, 1),
+             If(SelectedAward.fcc_priority_score >= 0.5,
+                RGBA(254, 243, 199, 1),
+                RGBA(254, 215, 215, 1)))
+        BorderRadius: 60
+
+      # Info fields
+      - Type: Label
+        Name: lblDetailTitleText
+        X: 180
+        Y: 100
+        Width: Parent.Width - 220
+        Height: 60
+        Text: SelectedAward.fcc_title
+        FontSize: 14
+
+      - Type: Label
+        Name: lblDetailAgencyLabel
+        X: 180
+        Y: 170
+        Text: "Agency:"
+        FontWeight: Bold
+
+      - Type: Label
+        Name: lblDetailAgency
+        X: 280
+        Y: 170
+        Text: SelectedAward.fcc_agency.fcc_name
+
+      - Type: Label
+        Name: lblDetailVendorLabel
+        X: 180
+        Y: 200
+        Text: "Incumbent:"
+        FontWeight: Bold
+
+      - Type: Label
+        Name: lblDetailVendor
+        X: 280
+        Y: 200
+        Text: SelectedAward.fcc_vendor.fcc_name
+
+      - Type: Label
+        Name: lblDetailValueLabel
+        X: 180
+        Y: 230
+        Text: "Ceiling:"
+        FontWeight: Bold
+
+      - Type: Label
+        Name: lblDetailValue
+        X: 280
+        Y: 230
+        Text: Text(SelectedAward.fcc_total_ceiling, "$#,##0")
+
+      - Type: Label
+        Name: lblDetailExpiryLabel
+        X: 180
+        Y: 260
+        Text: "Expiry:"
+        FontWeight: Bold
+
+      - Type: Label
+        Name: lblDetailExpiry
+        X: 280
+        Y: 260
+        Text: Text(SelectedAward.fcc_pop_current_end, "mmmm dd, yyyy") & " (" & SelectedAward.fcc_days_to_expiry & " days)"
+
+      # OEM Tags
+      - Type: Label
+        Name: lblOEMLabel
+        X: 40
+        Y: 310
+        Text: "Technology Tags:"
+        FontWeight: Bold
+
+      - Type: Label
+        Name: lblOEMTags
+        X: 180
+        Y: 310
+        Width: Parent.Width - 220
+        Text: SelectedAward.fcc_oem_tags
+
+      # Description
+      - Type: Rectangle
+        Name: rectDescription
+        X: 20
+        Y: 400
+        Width: Parent.Width - 40
+        Height: 200
+        Fill: White
+        BorderRadius: 8
+
+      - Type: Label
+        Name: lblDescLabel
+        X: 40
+        Y: 420
+        Text: "Description"
+        FontWeight: Bold
+
+      - Type: HtmlText
+        Name: htmDescription
+        X: 40
+        Y: 450
+        Width: Parent.Width - 80
+        Height: 130
+        HtmlText: SelectedAward.fcc_description
+
+      # Analyst Notes
+      - Type: Rectangle
+        Name: rectNotes
+        X: 20
+        Y: 620
+        Width: Parent.Width - 40
+        Height: 150
+        Fill: White
+        BorderRadius: 8
+
+      - Type: Label
+        Name: lblNotesLabel
+        X: 40
+        Y: 640
+        Text: "Analyst Notes"
+        FontWeight: Bold
+
+      - Type: TextInput
+        Name: txtNotes
+        X: 40
+        Y: 670
+        Width: Parent.Width - 80
+        Height: 80
+        Default: SelectedAward.fcc_analyst_notes
+        Mode: Multiline
+
+      - Type: Button
+        Name: btnSaveNotes
+        X: Parent.Width - 140
+        Y: 760
+        Width: 100
+        Height: 35
+        Text: "Save Notes"
+        Fill: RGBA(44, 82, 130, 1)
+        Color: White
+        OnSelect: Patch(fcc_awards, SelectedAward, {fcc_analyst_notes: txtNotes.Text})
+
+DataSources:
+  - Name: fcc_awards
+    Type: Dataverse
+    Table: fcc_award
+
+  - Name: fcc_vendors
+    Type: Dataverse
+    Table: fcc_vendor
+
+  - Name: fcc_agencies
+    Type: Dataverse
+    Table: fcc_agency
